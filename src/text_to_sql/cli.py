@@ -28,8 +28,8 @@ MODEL_GROUPS = {
 }
 # Official EX on Spider for the closing summary of the scripted demo.
 REPORTED_RESULTS = (
-    "Spider test (2,147): template 9.5%, LSTM 7.2% official EX.",
-    "Spider dev (1,034): T5-base 54.1%, T5-base + A + B 64.4%, gpt-oss-20b 0-shot 78.6%.",
+    "Spider test (2,147): template 9.5%, LSTM 7.2%, T5-base 53.4%, T5-base + A + B 62.4%,",
+    "  gpt-oss-20b 3-shot 79.3% official EX (demo gpt answers above are 0-shot).",
 )
 
 
