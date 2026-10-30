@@ -27,11 +27,11 @@ $$\hat{Y}=\arg\max_Y \prod_{t=1}^{n} P(y_t\mid y_{<t},Q,S).$$
 
 # Literature Survey: Why the Problem Matters
 
-**Rule-based systems.** PRECISE (Popescu et al., 2003) maps question words to database elements with hand-written rules and is very precise on questions it accepts, but fails on anything outside its patterns. Grammar-based parsers (Zettlemoyer and Collins, 2005; Wong and Mooney, 2007) need a hand-built lexicon for every new domain.
+**Rule-based systems.** PRECISE (Popescu et al., 2003) maps question words to database elements with hand-written rules and is very precise on questions it accepts, but fails on anything outside its patterns.
 
-**Neural sequence-to-sequence models.** LSTM encoder–decoders (Hochreiter and Schmidhuber, 1997; Sutskever et al., 2014) with attention (Bahdanau et al., 2015) treat Text-to-SQL as translation. Pointer networks (Vinyals et al., 2015; See et al., 2017) let the decoder copy table names and values from the input. On WikiSQL, Seq2SQL (Zhong et al., 2017) and SQLNet (Xu et al., 2017) fill SQL sketches. On Spider these models reach only 4–12% exact match (Yu et al., 2018), mostly because they cannot link question words to unseen schemas. The Part 2 baselines of this project belong here.
+**Neural sequence-to-sequence models.** LSTM encoder–decoders (Hochreiter and Schmidhuber, 1997; Sutskever et al., 2014) with attention (Bahdanau et al., 2015) treat Text-to-SQL as translation. Pointer networks (Vinyals et al., 2015; See et al., 2017) let the decoder copy table names and values from the input. On Spider these models reach only 4–12% exact match (Yu et al., 2018), mostly because they cannot link question words to unseen schemas. The Part 2 baselines of this project belong here.
 
-**Pre-trained transformers.** The transformer (Vaswani et al., 2017) replaces recurrence with self-attention. T5 (Raffel et al., 2020) is a transformer encoder–decoder pre-trained on a large web corpus; fine-tuned on Spider with the schema written into the input, it became a strong and simple baseline (Shaw et al., 2021). Relation-aware encoders such as RAT-SQL (Wang et al., 2020) model links between question words and schema items. PICARD (Scholak et al., 2021) showed that *constraining decoding*, rejecting invalid partial SQL during beam search, adds several points to T5, and RESDSQL (Li et al., 2023) ranks schema items before decoding. The novelty in this work follows PICARD's idea in a lighter form.
+**Pre-trained transformers.** The transformer (Vaswani et al., 2017) replaces recurrence with self-attention. T5 (Raffel et al., 2020) is a transformer encoder–decoder pre-trained on a large web corpus; fine-tuned on Spider with the schema written into the input, it became a strong and simple baseline (Shaw et al., 2021). PICARD (Scholak et al., 2021) showed that *constraining decoding*, rejecting invalid partial SQL during beam search, adds several points to T5, and RESDSQL (Li et al., 2023) ranks schema items before decoding. The novelty in this work follows PICARD's idea in a lighter form.
 
 **Large language models (LLMs).** Instruction-tuned LLMs write SQL from a prompt with no task-specific training. DIN-SQL (Pourreza and Rafiei, 2023) and DAIL-SQL (Gao et al., 2024) prompt GPT-4 with the schema written as `CREATE TABLE` statements and a few solved examples, reaching about 85% execution accuracy on Spider. Feeding execution errors back to the model ("self-debugging"; Chen et al., 2024) is a common addition. I use the open-weight gpt-oss-20b (OpenAI, 2025) since hosted APIs were not available to me.
 
@@ -130,7 +130,7 @@ Spider is English-only and skewed towards college, business and entertainment sc
 
 ## Modern model 2: gpt-oss-20b (instruction-tuned LLM)
 
-gpt-oss-20b (OpenAI, 2025) is an open-weight transformer **decoder** (24 layers, 21 billion parameters). It is a mixture-of-experts model: each layer has 32 expert feed-forward blocks and uses only 4 per token, so about 3.6 billion parameters are active for each token. It was pre-trained on large text and code corpora and then trained to follow instructions and reason before answering. **It is not trained**: all its weights stay frozen and the task is given entirely in the prompt (in-context learning).
+gpt-oss-20b (OpenAI, 2025) is an open-weight transformer **decoder** (24 layers, 21 billion parameters). It is a mixture-of-experts model: each layer has several feed-forward "experts" and only a few are used for each token, which makes it faster to run. It was pre-trained on large text and code corpora and then trained to follow instructions and reason before answering. **It is not trained**: all its weights stay frozen and the task is given entirely in the prompt (in-context learning).
 
 | Setting | Value |
 |---|---|
@@ -158,7 +158,7 @@ gpt-oss-20b (OpenAI, 2025) is an open-weight transformer **decoder** (24 layers,
 
 *Example (concert_singer).* For "List singer names and number of concerts for each singer", plain T5 writes `... FROM concert AS T1 JOIN singer AS T2 ON T1.singer_id = T2.singer_id ...`, which fails because `concert` has no `singer_id`. With A + B the chosen candidate joins `singer_in_concert` and is correct.
 
-**What is new.** PICARD constrains T5 with a full incremental SQL parser. This method needs no parser: it checks completed words against the schema, then relies on SQLite itself (`EXPLAIN`, then execution) to judge whole queries. It is simple, works with any seq2seq model and any SQLite database, and directly targets the schema-linking errors found in the error analysis.
+**What is new.** PICARD constrains T5 with a full incremental SQL parser. This method needs no parser: it checks completed words against the schema, then relies on SQLite itself (`EXPLAIN`, then execution) to judge whole queries. It is simple, needs only the model's beam candidates and the SQLite database, and directly targets the schema-linking errors found in the error analysis. In principle it applies to any model that produces a beam of candidates, but I tested it only on T5.
 
 | Hyperparameter | Value |
 |---|---|
@@ -216,7 +216,7 @@ The table shows how the field has moved. Rules and LSTMs answer fewer than one q
 
 - **The improvement holds on unseen databases.** On the test set, A + B improves EX by **9.0 points** (95% CI [7.3, 10.9]; McNemar p < 10^-50^) and EM by 7.1 points, fixing 196 questions and breaking 3. On dev the gain was 10.3 points (CI [7.5, 13.3]; 110 fixed, 3 broken). The rise in EM shows the SQL is genuinely better, not just luckier.
 - Most of A's gain comes from the final `EXPLAIN` check. Pruning during the search alone adds 1–2 points (significant on test, not on dev).
-- A and B are about equally strong alone (test difference 0.4 points, p = 0.56), and **A + B beats each of them** on test (+1.4 over A, +1.0 over B, both p < 10^-4^), so the two steps catch partly different errors.
+- A and B are about equally strong alone, and **A + B beats each of them**, so the two steps catch partly different errors.
 
 **By difficulty (official EX).**
 
@@ -230,8 +230,6 @@ The table shows how the field has moved. Rules and LSTMs answer fewer than one q
 | gpt-oss-20b, 3-shot | test | 90.0% | 83.7% | 73.0% | 62.7% | 79.3% |
 
 A + B helps most on medium, hard and extra-hard questions (+8 to +14 points), which typically involve joins; easy questions gain 4–6 points.
-
-**By query structure (dev, strict EX).** A + B lifts multi-table questions from 25.6% to 39.7% (+14.1) but single-table ones only from 68.2% to 73.5% (+5.3): join queries name more tables and columns, so they have more chances to name a wrong one.
 
 **Choosing the gpt-oss prompt (Spider dev, official evaluator).** Like A and B for T5, the prompt setting was chosen on dev; only the chosen setting (3-shot) was run on test.
 
@@ -261,6 +259,15 @@ Three solved examples raise EX by 2.6 points and EM by 12.4: the examples show t
 | **All** | **2,147** | **1,147 / 338 / 662** | **1,340 / 479 / 328** |
 
 A + B halves the invalid queries (662 → 328). Of the 334 queries it rescues, 193 become correct and 141 run but give the wrong answer, so the remaining errors shift from "does not run" to "wrong meaning".
+
+**Paired outcomes (Spider test, T5-base, 2,147 questions).** This confusion matrix compares, question by question, whether each decoder gets the answer right.
+
+| | A + B correct | A + B wrong |
+|---|---:|---:|
+| **Beam correct** | 1,144 | 3 (broken) |
+| **Beam wrong** | 196 (fixed) | 804 |
+
+A + B almost never breaks a query that beam search got right (3 of 1,147), so the gain comes almost entirely from fixed questions. McNemar's test uses only the two off-diagonal cells (196 vs 3).
 
 | Failure type (dev, out of 1,034) | T5 beam | T5 + A + B | gpt-oss 3-shot |
 |----------------------------------------|----------:|----------:|----------:|
@@ -295,42 +302,37 @@ Below are the main problems I met at each stage of the project (Parts 2 and 3), 
 **Data and evaluation harness**
 
 1. **A silent scoring bug on WikiSQL (Part 2).** *Found:* a sanity check that gold queries return real answers. The official WikiSQL database stores columns as `col0 … colN`, but my loader wrote gold SQL with the header names; SQLite read those as string constants, so 6,007 of 8,415 dev gold queries returned nothing and any empty prediction scored as correct. *Fix:* a per-question view that exposes each column under its header name, plus a regression test. *Effect:* 7,767 gold queries now return real answers; all earlier WikiSQL scores were discarded and recomputed.
-2. **Errors in the benchmark itself.** *Found:* running the schema constraint over every gold query. One Spider training query refers to a table that does not exist in its database, and gold SQL mixes quoting and capitalisation styles. *Fix:* I report execution-based metrics, which are insensitive to these styles, and document the annotation error rather than silently dropping it.
 
 **Preprocessing**
 
-3. **A character the model could not write.** *Found:* tokenising the gold SQL. T5's vocabulary has no `<`, so `age < 30` became `age <unk> 30`; 320 of 7,000 training and 42 of 1,034 dev queries were affected. *Fix:* added `<` and `<=` as new tokens and enlarged the embedding table before fine-tuning. *Effect:* no gold query contains an unknown token.
-4. **Schemas too long for the model (partly unsolved).** *Found:* token statistics. 24% of training inputs exceed T5's 512-token limit and lose their last tables. *Status:* I kept truncation; schema ranking before decoding (as in RESDSQL) is the proper fix and is left as future work.
+2. **A character the model could not write.** *Found:* tokenising the gold SQL. T5's vocabulary has no `<`, so `age < 30` became `age <unk> 30`; 320 of 7,000 training and 42 of 1,034 dev queries were affected. *Fix:* added `<` and `<=` as new tokens and enlarged the embedding table before fine-tuning. *Effect:* no gold query contains an unknown token.
+3. **Schemas too long for the model (partly unsolved).** *Found:* token statistics. 24% of training inputs exceed T5's 512-token limit and lose their last tables. *Status:* I kept truncation; schema ranking before decoding (as in RESDSQL) is the proper fix and is left as future work.
 
 **Modelling**
 
-5. **The LSTM memorised instead of generalising (Part 2).** *Found:* training loss reached 0.04 while dev loss rose after epoch 3 and 72% of dev queries were invalid; the copy mechanism switched to copying at the right time but put only 0.17 probability on the correct schema name. *Fix:* moved to a pre-trained transformer, which brings language knowledge learned from far more text. *Effect:* 7.2% → 53.4% test execution accuracy.
-6. **The fine-tuned model still invented column names.** *Found:* error analysis of T5: 317 of 1,034 dev queries did not run, 275 with "no such column". *Fix:* the novel contribution, schema-constrained decoding (A) plus execution-guided reranking (B), after first checking that the constraint never rejects a correct query (0 of 1,034 dev gold queries). *Effect:* invalid test queries 662 → 328; test accuracy 53.4% → 62.4%.
+4. **The LSTM memorised instead of generalising (Part 2).** *Found:* training loss reached 0.04 while dev loss rose after epoch 3 and 72% of dev queries were invalid; the copy mechanism switched to copying at the right time but put only 0.17 probability on the correct schema name. *Fix:* moved to a pre-trained transformer, which brings language knowledge learned from far more text. *Effect:* 7.2% → 53.4% test execution accuracy.
+5. **The fine-tuned model still invented column names.** *Found:* error analysis of T5: 317 of 1,034 dev queries did not run, 275 with "no such column". *Fix:* the novel contribution, schema-constrained decoding (A) plus execution-guided reranking (B), after first checking that the constraint never rejects a correct query (0 of 1,034 dev gold queries). *Effect:* invalid test queries 662 → 328; test accuracy 53.4% → 62.4%.
 
 **Training and model selection**
 
-7. **Lowest loss did not mean best model.** *Found:* per-epoch logs. Dev loss was lowest at epoch 2, yet that checkpoint wrote degenerate SQL such as repeated `avg(T2.avg(...`. *Fix:* measured dev execution accuracy after every epoch and kept the best (epoch 14). *Effect:* greedy dev accuracy 41.6% → 53.8% with the same training run.
-8. **Choosing settings on dev makes dev scores optimistic.** *Fix:* every choice (checkpoint, beam size, 0- vs 3-shot prompting) was made on dev; the 2,147-question test set was run once at the end. *Effect:* the gains held on test (+9.0 points, versus +10.3 on dev).
+6. **Lowest loss did not mean best model.** *Found:* per-epoch logs. Dev loss was lowest at epoch 2, yet that checkpoint wrote degenerate SQL such as repeated `avg(T2.avg(...`. *Fix:* measured dev execution accuracy after every epoch and kept the best (epoch 14). *Effect:* greedy dev accuracy 41.6% → 53.8% with the same training run.
+7. **Choosing settings on dev makes dev scores optimistic.** *Fix:* every choice (checkpoint, beam size, 0- vs 3-shot prompting) was made on dev; the 2,147-question test set was run once at the end. *Effect:* the gains held on test (+9.0 points, versus +10.3 on dev).
 
 **Evaluation**
 
-9. **Exact match misjudges LLM output, and execution accuracy can be fooled.** *Found:* gpt-oss-20b scored 79.3% execution accuracy but 36.8% exact match on test, because it writes correct SQL in its own style; separately, one wrong query returned the right answer by coincidence on a small database. *Fix:* execution accuracy as the main metric, exact match alongside it, and paired significance tests on per-question results.
+8. **Exact match misjudges LLM output, and execution accuracy can be fooled.** *Found:* gpt-oss-20b scored 79.3% execution accuracy but 36.8% exact match on test, because it writes correct SQL in its own style; separately, one wrong query returned the right answer by coincidence on a small database. *Fix:* execution accuracy as the main metric, exact match alongside it, and paired significance tests on per-question results.
 
 **Compute and engineering**
 
-10. **Running a 20-billion-parameter model on a shared GPU.** *Found:* failed jobs. The faster 4-bit kernels needed C headers missing on the cluster; few-shot prompts then ran out of memory when other users shared the card; and the cluster allows one GPU job per user for at most two hours. *Fix:* loaded the model in 16-bit precision, used batch size 1 with a memory-allocator setting, and split runs into halves that fit the time limit. *Effect:* all LLM runs completed on dev and test.
-11. **A crash part-way through the test run.** *Found:* the job stopped after 515 questions: one test database declares a foreign key without naming the target column, which my prompt builder did not expect. *Fix:* handled the case, added a regression test, checked prompts for all 40 test databases, and reran only the failed half.
+9. **Running a 20-billion-parameter model on a shared GPU.** *Found:* failed jobs. The faster 4-bit kernels needed C headers missing on the cluster; few-shot prompts then ran out of memory when other users shared the card; and the cluster allows one GPU job per user for at most two hours. *Fix:* loaded the model in 16-bit precision, used batch size 1 with a memory-allocator setting, and split runs into halves that fit the time limit. *Effect:* all LLM runs completed on dev and test.
 
-**Demonstration**
-
-12. **Showing training live without depending on the cluster queue.** *Fix:* the demo trains t5-small on one database on the laptop (about 3 minutes, works offline); the same script can submit a short HPC job, falling back to the laptop if no GPU is free within two minutes.
 
 
 # Conclusion
 
 On the held-out Spider test set, with one evaluator, execution accuracy rises from 9.5% (rules) and 7.2% (LSTM), to 53.4% by fine-tuning a pre-trained T5-base, 62.4% with the proposed decoding, and 79.3% with a 20-billion-parameter LLM given three examples and no training. This tracks the field's shift from hand-written rules, to models trained from scratch, to pre-trained models adapted with little or no task data.
 
-The novel contribution, schema-constrained beam search plus execution-guided reranking, adds 9.0 points to T5-base on the held-out Spider test set (10.3 on dev) without retraining by fixing its dominant error: references to tables and columns that do not exist. It is simple, works with any seq2seq model and any SQLite database, and helps most on join queries. It cannot fix queries that run but answer the wrong question, and it adds little to an LLM that rarely writes invalid SQL. Exact match proved unsuitable for judging LLM output, so execution accuracy should be the primary metric. Natural next steps are schema ranking before decoding and checking whether a query's result actually answers the question.
+The novel contribution, schema-constrained beam search plus execution-guided reranking, adds 9.0 points to T5-base on the held-out Spider test set (10.3 on dev) without retraining by fixing its dominant error: references to tables and columns that do not exist. It is simple, uses only the model's beam candidates and the database, and helps most on join queries. It cannot fix queries that run but answer the wrong question, and it adds little to an LLM that rarely writes invalid SQL. Exact match proved unsuitable for judging LLM output, so execution accuracy should be the primary metric. Natural next steps are schema ranking before decoding and checking whether a query's result actually answers the question.
 
 
 # References {-}
@@ -351,10 +353,5 @@ The novel contribution, schema-constrained beam search plus execution-guided rer
 - Sutskever, I., Vinyals, O., Le, Q. V. (2014). Sequence to sequence learning with neural networks. *NeurIPS*.
 - Vaswani, A., Shazeer, N., Parmar, N., et al. (2017). Attention is all you need. *NeurIPS*.
 - Vinyals, O., Fortunato, M., Jaitly, N. (2015). Pointer networks. *NeurIPS*.
-- Wang, B., Shin, R., Liu, X., Polozov, O., Richardson, M. (2020). RAT-SQL: relation-aware schema encoding and linking for Text-to-SQL parsers. *ACL*.
-- Wong, Y. W., Mooney, R. (2007). Learning synchronous grammars for semantic parsing with lambda calculus. *ACL*.
-- Xu, X., Liu, C., Song, D. (2017). SQLNet: generating structured queries from natural language without reinforcement learning. *arXiv:1711.04436*.
 - Yu, T., Zhang, R., Yang, K., et al. (2018). Spider: a large-scale human-labeled dataset for complex and cross-domain semantic parsing and Text-to-SQL task. *EMNLP*.
-- Zettlemoyer, L., Collins, M. (2005). Learning to map sentences to logical form. *UAI*.
-- Zhong, R., Yu, T., Klein, D. (2020). Semantic evaluation for Text-to-SQL with distilled test suites. *EMNLP*.
 - Zhong, V., Xiong, C., Socher, R. (2017). Seq2SQL: generating structured queries from natural language using reinforcement learning. *arXiv:1709.00103*.

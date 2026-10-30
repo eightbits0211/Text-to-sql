@@ -28,6 +28,7 @@ git archive --format=zip --prefix="Text-to-SQL-Part${part}/" -o "$out/Text-to-SQ
   ':(exclude)docs/viva-qa-prep.md' \
   ':(exclude)docs/viva-qa-part3.md' \
   ':(exclude)docs/viva-day-checklist.md' \
+  ':(exclude)docs/part-3-beginner-guide.*' \
   ':(exclude)state.md' \
   ':(exclude)scripts/make_lms_bundle.sh'
 cp "$report" "$out/Part${part}-Report-Text-to-SQL.pdf"

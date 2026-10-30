@@ -207,30 +207,26 @@ Matters}\label{literature-survey-why-the-problem-matters}
 \textbf{Rule-based systems.} PRECISE (Popescu et al., 2003) maps
 question words to database elements with hand-written rules and is very
 precise on questions it accepts, but fails on anything outside its
-patterns. Grammar-based parsers (Zettlemoyer and Collins, 2005; Wong and
-Mooney, 2007) need a hand-built lexicon for every new domain.
+patterns.
 
 \textbf{Neural sequence-to-sequence models.} LSTM encoder--decoders
 (Hochreiter and Schmidhuber, 1997; Sutskever et al., 2014) with
 attention (Bahdanau et al., 2015) treat Text-to-SQL as translation.
 Pointer networks (Vinyals et al., 2015; See et al., 2017) let the
-decoder copy table names and values from the input. On WikiSQL, Seq2SQL
-(Zhong et al., 2017) and SQLNet (Xu et al., 2017) fill SQL sketches. On
-Spider these models reach only 4--12\% exact match (Yu et al., 2018),
-mostly because they cannot link question words to unseen schemas. The
-Part 2 baselines of this project belong here.
+decoder copy table names and values from the input. On Spider these
+models reach only 4--12\% exact match (Yu et al., 2018), mostly because
+they cannot link question words to unseen schemas. The Part 2 baselines
+of this project belong here.
 
 \textbf{Pre-trained transformers.} The transformer (Vaswani et al.,
 2017) replaces recurrence with self-attention. T5 (Raffel et al., 2020)
 is a transformer encoder--decoder pre-trained on a large web corpus;
 fine-tuned on Spider with the schema written into the input, it became a
-strong and simple baseline (Shaw et al., 2021). Relation-aware encoders
-such as RAT-SQL (Wang et al., 2020) model links between question words
-and schema items. PICARD (Scholak et al., 2021) showed that
-\emph{constraining decoding}, rejecting invalid partial SQL during beam
-search, adds several points to T5, and RESDSQL (Li et al., 2023) ranks
-schema items before decoding. The novelty in this work follows PICARD's
-idea in a lighter form.
+strong and simple baseline (Shaw et al., 2021). PICARD (Scholak et al.,
+2021) showed that \emph{constraining decoding}, rejecting invalid
+partial SQL during beam search, adds several points to T5, and RESDSQL
+(Li et al., 2023) ranks schema items before decoding. The novelty in
+this work follows PICARD's idea in a lighter form.
 
 \textbf{Large language models (LLMs).} Instruction-tuned LLMs write SQL
 from a prompt with no task-specific training. DIN-SQL (Pourreza and
@@ -504,9 +500,9 @@ LLM)}\label{modern-model-2-gpt-oss-20b-instruction-tuned-llm}
 
 gpt-oss-20b (OpenAI, 2025) is an open-weight transformer
 \textbf{decoder} (24 layers, 21 billion parameters). It is a
-mixture-of-experts model: each layer has 32 expert feed-forward blocks
-and uses only 4 per token, so about 3.6 billion parameters are active
-for each token. It was pre-trained on large text and code corpora and
+mixture-of-experts model: each layer has several feed-forward
+``experts'' and only a few are used for each token, which makes it
+faster to run. It was pre-trained on large text and code corpora and
 then trained to follow instructions and reason before answering.
 \textbf{It is not trained}: all its weights stay frozen and the task is
 given entirely in the prompt (in-context learning).
@@ -598,9 +594,11 @@ correct.
 \textbf{What is new.} PICARD constrains T5 with a full incremental SQL
 parser. This method needs no parser: it checks completed words against
 the schema, then relies on SQLite itself (\texttt{EXPLAIN}, then
-execution) to judge whole queries. It is simple, works with any seq2seq
-model and any SQLite database, and directly targets the schema-linking
-errors found in the error analysis.
+execution) to judge whole queries. It is simple, needs only the model's
+beam candidates and the SQLite database, and directly targets the
+schema-linking errors found in the error analysis. In principle it
+applies to any model that produces a beam of candidates, but I tested it
+only on T5.
 
 {\def\LTcaptype{none} % do not increment counter
 \begin{longtable}[]{@{}ll@{}}
@@ -789,10 +787,8 @@ Beam search (baseline) & 54.1\% & 52.1\% & 30.7\% & 53.4\% & 49.6\% &
   during the search alone adds 1--2 points (significant on test, not on
   dev).
 \item
-  A and B are about equally strong alone (test difference 0.4 points, p
-  = 0.56), and \textbf{A + B beats each of them} on test (+1.4 over A,
-  +1.0 over B, both p \textless{} 10\textsuperscript{-4}), so the two
-  steps catch partly different errors.
+  A and B are about equally strong alone, and \textbf{A + B beats each
+  of them}, so the two steps catch partly different errors.
 \end{itemize}
 
 \textbf{By difficulty (official EX).}
@@ -818,11 +814,6 @@ gpt-oss-20b, 3-shot & test & 90.0\% & 83.7\% & 73.0\% & 62.7\% &
 
 A + B helps most on medium, hard and extra-hard questions (+8 to +14
 points), which typically involve joins; easy questions gain 4--6 points.
-
-\textbf{By query structure (dev, strict EX).} A + B lifts multi-table
-questions from 25.6\% to 39.7\% (+14.1) but single-table ones only from
-68.2\% to 73.5\% (+5.3): join queries name more tables and columns, so
-they have more chances to name a wrong one.
 
 \textbf{Choosing the gpt-oss prompt (Spider dev, official evaluator).}
 Like A and B for T5, the prompt setting was chosen on dev; only the
@@ -901,6 +892,27 @@ Extra hard & 357 & 116 / 61 / 180 & 155 / 97 / 105 \\
 A + B halves the invalid queries (662 → 328). Of the 334 queries it
 rescues, 193 become correct and 141 run but give the wrong answer, so
 the remaining errors shift from ``does not run'' to ``wrong meaning''.
+
+\textbf{Paired outcomes (Spider test, T5-base, 2,147 questions).} This
+confusion matrix compares, question by question, whether each decoder
+gets the answer right.
+
+{\def\LTcaptype{none} % do not increment counter
+\begin{longtable}[]{@{}lrr@{}}
+\toprule\noalign{}
+& A + B correct & A + B wrong \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\textbf{Beam correct} & 1,144 & 3 (broken) \\
+\textbf{Beam wrong} & 196 (fixed) & 804 \\
+\end{longtable}
+}
+
+A + B almost never breaks a query that beam search got right (3 of
+1,147), so the gain comes almost entirely from fixed questions.
+McNemar's test uses only the two off-diagonal cells (196 vs 3).
 
 {\def\LTcaptype{none} % do not increment counter
 \begin{longtable}[]{@{}
@@ -1012,20 +1024,13 @@ and 3), how each was detected, what I did, and the measured effect.
   view that exposes each column under its header name, plus a regression
   test. \emph{Effect:} 7,767 gold queries now return real answers; all
   earlier WikiSQL scores were discarded and recomputed.
-\item
-  \textbf{Errors in the benchmark itself.} \emph{Found:} running the
-  schema constraint over every gold query. One Spider training query
-  refers to a table that does not exist in its database, and gold SQL
-  mixes quoting and capitalisation styles. \emph{Fix:} I report
-  execution-based metrics, which are insensitive to these styles, and
-  document the annotation error rather than silently dropping it.
 \end{enumerate}
 
 \textbf{Preprocessing}
 
 \begin{enumerate}
 \def\labelenumi{\arabic{enumi}.}
-\setcounter{enumi}{2}
+\setcounter{enumi}{1}
 \tightlist
 \item
   \textbf{A character the model could not write.} \emph{Found:}
@@ -1048,7 +1053,7 @@ and 3), how each was detected, what I did, and the measured effect.
 
 \begin{enumerate}
 \def\labelenumi{\arabic{enumi}.}
-\setcounter{enumi}{4}
+\setcounter{enumi}{3}
 \tightlist
 \item
   \textbf{The LSTM memorised instead of generalising (Part 2).}
@@ -1072,7 +1077,7 @@ and 3), how each was detected, what I did, and the measured effect.
 
 \begin{enumerate}
 \def\labelenumi{\arabic{enumi}.}
-\setcounter{enumi}{6}
+\setcounter{enumi}{5}
 \tightlist
 \item
   \textbf{Lowest loss did not mean best model.} \emph{Found:} per-epoch
@@ -1093,7 +1098,7 @@ and 3), how each was detected, what I did, and the measured effect.
 
 \begin{enumerate}
 \def\labelenumi{\arabic{enumi}.}
-\setcounter{enumi}{8}
+\setcounter{enumi}{7}
 \tightlist
 \item
   \textbf{Exact match misjudges LLM output, and execution accuracy can
@@ -1109,7 +1114,7 @@ and 3), how each was detected, what I did, and the measured effect.
 
 \begin{enumerate}
 \def\labelenumi{\arabic{enumi}.}
-\setcounter{enumi}{9}
+\setcounter{enumi}{8}
 \tightlist
 \item
   \textbf{Running a 20-billion-parameter model on a shared GPU.}
@@ -1120,26 +1125,6 @@ and 3), how each was detected, what I did, and the measured effect.
   precision, used batch size 1 with a memory-allocator setting, and
   split runs into halves that fit the time limit. \emph{Effect:} all LLM
   runs completed on dev and test.
-\item
-  \textbf{A crash part-way through the test run.} \emph{Found:} the job
-  stopped after 515 questions: one test database declares a foreign key
-  without naming the target column, which my prompt builder did not
-  expect. \emph{Fix:} handled the case, added a regression test, checked
-  prompts for all 40 test databases, and reran only the failed half.
-\end{enumerate}
-
-\textbf{Demonstration}
-
-\begin{enumerate}
-\def\labelenumi{\arabic{enumi}.}
-\setcounter{enumi}{11}
-\tightlist
-\item
-  \textbf{Showing training live without depending on the cluster queue.}
-  \emph{Fix:} the demo trains t5-small on one database on the laptop
-  (about 3 minutes, works offline); the same script can submit a short
-  HPC job, falling back to the laptop if no GPU is free within two
-  minutes.
 \end{enumerate}
 
 \section{Conclusion}\label{conclusion}
@@ -1155,8 +1140,8 @@ The novel contribution, schema-constrained beam search plus
 execution-guided reranking, adds 9.0 points to T5-base on the held-out
 Spider test set (10.3 on dev) without retraining by fixing its dominant
 error: references to tables and columns that do not exist. It is simple,
-works with any seq2seq model and any SQLite database, and helps most on
-join queries. It cannot fix queries that run but answer the wrong
+uses only the model's beam candidates and the database, and helps most
+on join queries. It cannot fix queries that run but answer the wrong
 question, and it adds little to an LLM that rarely writes invalid SQL.
 Exact match proved unsuitable for judging LLM output, so execution
 accuracy should be the primary metric. Natural next steps are schema
@@ -1219,26 +1204,9 @@ answers the question.
   Vinyals, O., Fortunato, M., Jaitly, N. (2015). Pointer networks.
   \emph{NeurIPS}.
 \item
-  Wang, B., Shin, R., Liu, X., Polozov, O., Richardson, M. (2020).
-  RAT-SQL: relation-aware schema encoding and linking for Text-to-SQL
-  parsers. \emph{ACL}.
-\item
-  Wong, Y. W., Mooney, R. (2007). Learning synchronous grammars for
-  semantic parsing with lambda calculus. \emph{ACL}.
-\item
-  Xu, X., Liu, C., Song, D. (2017). SQLNet: generating structured
-  queries from natural language without reinforcement learning.
-  \emph{arXiv:1711.04436}.
-\item
   Yu, T., Zhang, R., Yang, K., et al.~(2018). Spider: a large-scale
   human-labeled dataset for complex and cross-domain semantic parsing
   and Text-to-SQL task. \emph{EMNLP}.
-\item
-  Zettlemoyer, L., Collins, M. (2005). Learning to map sentences to
-  logical form. \emph{UAI}.
-\item
-  Zhong, R., Yu, T., Klein, D. (2020). Semantic evaluation for
-  Text-to-SQL with distilled test suites. \emph{EMNLP}.
 \item
   Zhong, V., Xiong, C., Socher, R. (2017). Seq2SQL: generating
   structured queries from natural language using reinforcement learning.
